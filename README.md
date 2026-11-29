@@ -128,6 +128,12 @@ Cuando un disparo sale por la línea de fondo, el árbitro pita y aparece "FUERA
 
 El receptor de un pase tiene un "imán": el balón se curva hacia sus pies y lo controla mejor cuanto mejor pasa quien lo envía y mejor controla quien lo recibe. La cámara muestra **todo el campo desde arriba** y no se mueve (en Opciones puedes elegir una cámara de seguimiento).
 
+## Dónde está publicado
+
+- **Web pública actual (Cloudflare Pages):** https://misterfutbol.pages.dev/
+- Código fuente: repositorio `dortcal/misterfutbol` (rama `main`). La copia anterior en GitHub Pages es `https://dortcal.github.io/Misterfutbol/`.
+- Versión de un solo archivo para Claude: artefacto «Míster Fútbol 26·27».
+
 ## Publicarlo en GitHub Pages
 
 1. Crea un repositorio nuevo en GitHub (por ejemplo `mister-futbol`).
