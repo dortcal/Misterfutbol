@@ -476,3 +476,6 @@ table.tbl.sq .fit { width: 34px; }
 .cc-box p { margin: 0; font-size: 13px; line-height: 1.4; color: #2b2f33; }
 .cc-box a { color: #1c4f8c; }
 @media (max-width: 480px) { .cc-box { flex-direction: column; text-align: center; } }
+
+/* mercado: con la columna Edad siempre visible, en móvil se compacta para que el precio no se corte */
+@media (max-width: 560px) { table.tbl.mk td, table.tbl.mk th { padding: 4px 3px; font-size: 13px; } table.tbl.mk td:nth-child(2) { max-width: 31vw; overflow: hidden; text-overflow: ellipsis; } }

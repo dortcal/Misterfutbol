@@ -448,13 +448,17 @@
   };
 
   // ---------- mercado
-  MGR.mf = { line: 'ALL', div: 0, min: 65, max: 0, q: '', page: 0, sort: 'ovr' };
+  MGR.mf = { line: 'ALL', div: 0, min: 65, max: 0, amin: 0, amax: 0, q: '', page: 0, sort: 'ovr' };
+  // atajos de edad del mercado: [etiqueta, edad mínima, edad máxima] (0 = sin límite)
+  MGR.AGES = [['Cualquier edad', 0, 0], ['Promesas ≤21', 0, 21], ['22-27', 22, 27], ['28-31', 28, 31], ['Veteranos 32+', 32, 0]];
   MGR.market = function () {
     const st = MGR.st; const w = st.world; const F = MGR.mf; const me = T(st.userTeam);
     const win = LG.isWindow(st);
     let list = Object.values(w.players).filter((p) => p.team !== st.userTeam && w.teams[p.team] && (F.div ? (F.div === 4 ? w.teams[p.team].div >= 4 : w.teams[p.team].div === F.div) : true) && (F.line === 'ALL' || p.line === F.line) && p.ovr >= F.min);
     if (F.q) { const q = F.q.toLowerCase(); list = list.filter((p) => p.name.toLowerCase().indexOf(q) >= 0 || w.teams[p.team].short.toLowerCase().indexOf(q) >= 0); }
     if (F.max) list = list.filter((p) => LG.askingPrice(st, p) <= F.max);
+    if (F.amin) list = list.filter((p) => p.age >= F.amin);
+    if (F.amax) list = list.filter((p) => p.age <= F.amax);
     list.sort((a, b) => F.sort === 'value' ? a.value - b.value : F.sort === 'age' ? a.age - b.age : b.ovr - a.ovr || a.value - b.value);
     const per = 40; const pages = Math.max(1, Math.ceil(list.length / per)); F.page = Math.min(F.page, pages - 1);
     const shown = list.slice(F.page * per, F.page * per + per);
@@ -464,14 +468,22 @@
       '<div class="panel" style="display:flex;flex-direction:column;gap:8px"><div class="row"><div class="tabs">' + [['ALL', 'Todos'], ['POR', 'Porteros'], ['DEF', 'Defensas'], ['MED', 'Medios'], ['DEL', 'Delanteros']].map(([k, l]) => '<button class="tab ' + (F.line === k ? 'on' : '') + '" data-act="f" data-k="line" data-v="' + k + '">' + l + '</button>').join('') + '</div></div>' +
       '<div class="row"><div class="tabs">' + [[0, 'Todas'], [1, 'Primera'], [2, 'Segunda'], [3, '1ª RFEF'], [4, 'Otras ligas']].map(([k, l]) => '<button class="tab ' + (F.div === k ? 'on' : '') + '" data-act="f" data-k="div" data-v="' + k + '">' + l + '</button>').join('') + '</div>' +
       '<label class="f" style="flex:1;min-width:140px">Buscar jugador o club<input type="text" id="mq" value="' + esc(F.q) + '" placeholder="Nombre…"></label>' +
-      '<label class="f" style="width:110px">Media mínima<input type="number" id="mmin" min="40" max="95" value="' + F.min + '"></label><label class="f" style="width:130px">Precio máx. (M€)<input type="number" id="mmax" min="0" step="1" value="' + (F.max || '') + '" placeholder="sin límite"></label><button class="btn" data-act="apply">Filtrar</button></div></div>' +
-      '<div class="panel" style="padding:6px"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Pos</th><th>Jugador</th><th>Club</th><th class="num">Med</th><th class="num hide-sm">Edad</th><th class="num">Precio</th></tr></thead><tbody>' +
-      (shown.length ? shown.map((p) => '<tr class="click" data-act="pl" data-id="' + p.id + '"><td>' + UI.pos(p) + '</td><td>' + esc(p.name) + '</td><td>' + GFX.badgeImg(w.teams[p.team], 18) + ' <span class="hide-sm">' + esc(w.teams[p.team].short) + '</span></td><td class="num">' + UI.ovr(p.ovr) + '</td><td class="num hide-sm">' + p.age + '</td><td class="num">' + U.money(LG.askingPrice(st, p)) + '</td></tr>').join('') : '<tr><td colspan="6">No hay jugadores con esos filtros.</td></tr>') +
+      '<label class="f" style="width:110px">Media mínima<input type="number" id="mmin" min="40" max="95" value="' + F.min + '"></label><label class="f" style="width:130px">Precio máx. (M€)<input type="number" id="mmax" min="0" step="1" value="' + (F.max || '') + '" placeholder="sin límite"></label><button class="btn" data-act="apply">Filtrar</button></div>' +
+      '<div class="row"><div class="tabs">' + MGR.AGES.map(([l, a, b]) => '<button class="tab ' + (F.amin === a && F.amax === b ? 'on' : '') + '" data-act="age" data-a="' + a + '" data-b="' + b + '">' + l + '</button>').join('') + '</div>' +
+      '<label class="f" style="width:100px">Edad mín.<input type="number" id="amin" min="15" max="45" value="' + (F.amin || '') + '" placeholder="sin límite"></label><label class="f" style="width:100px">Edad máx.<input type="number" id="amax" min="15" max="45" value="' + (F.amax || '') + '" placeholder="sin límite"></label></div></div>' +
+      '<div class="panel" style="padding:6px"><div class="tbl-wrap"><table class="tbl mk"><thead><tr><th>Pos</th><th>Jugador</th><th>Club</th><th class="num">Med</th><th class="num">Edad</th><th class="num">Precio</th></tr></thead><tbody>' +
+      (shown.length ? shown.map((p) => '<tr class="click" data-act="pl" data-id="' + p.id + '"><td>' + UI.pos(p) + '</td><td>' + esc(p.name) + '</td><td>' + GFX.badgeImg(w.teams[p.team], 18) + ' <span class="hide-sm">' + esc(w.teams[p.team].short) + '</span></td><td class="num">' + UI.ovr(p.ovr) + '</td><td class="num">' + p.age + '</td><td class="num">' + U.money(LG.askingPrice(st, p)) + '</td></tr>').join('') : '<tr><td colspan="6">No hay jugadores con esos filtros.</td></tr>') +
       '</tbody></table></div><div class="pager"><button class="btn alt" data-act="pg" data-d="-1" ' + (F.page <= 0 ? 'disabled' : '') + '>◀</button><span>Página ' + (F.page + 1) + ' de ' + pages + ' · ' + list.length + ' jugadores</span><button class="btn alt" data-act="pg" data-d="1" ' + (F.page >= pages - 1 ? 'disabled' : '') + '>▶</button></div></div></div>',
       Object.assign(MGR.offerActs(() => MGR.market()), {
         back: () => MGR.hub(),
         f: (el) => { F[el.dataset.k] = el.dataset.k === 'line' ? el.dataset.v : +el.dataset.v; F.page = 0; MGR.market(); },
-        apply: () => { F.q = document.getElementById('mq').value.trim(); F.min = +document.getElementById('mmin').value || 0; F.max = +document.getElementById('mmax').value || 0; F.page = 0; MGR.market(); },
+        apply: () => {
+          F.q = document.getElementById('mq').value.trim(); F.min = +document.getElementById('mmin').value || 0; F.max = +document.getElementById('mmax').value || 0;
+          F.amin = Math.max(0, +document.getElementById('amin').value || 0); F.amax = Math.max(0, +document.getElementById('amax').value || 0);
+          if (F.amin && F.amax && F.amin > F.amax) { const t = F.amin; F.amin = F.amax; F.amax = t; }   // si se escriben al revés, se intercambian
+          F.page = 0; MGR.market();
+        },
+        age: (el) => { F.amin = +el.dataset.a; F.amax = +el.dataset.b; F.page = 0; MGR.market(); },
         pg: (el) => { F.page += +el.dataset.d; MGR.market(); },
         pl: (el) => MGR.playerModal(+el.dataset.id, () => MGR.market()),
       }));
