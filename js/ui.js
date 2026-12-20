@@ -309,6 +309,10 @@
   UI.lineupEditor = function (o) {
     const w = o.world; const tid = o.tid; const team = w.teams[tid];
     let L = JSON.parse(JSON.stringify(o.lineup)); const T = Object.assign({}, o.tactics);
+    if (!Array.isArray(L.bench)) L.bench = [];
+    const BENCH_MAX = 9; // suplentes convocados (los únicos que pueden entrar durante el partido)
+    // 0 titular, 1 suplente, 2 no convocado
+    const grpOf = (id) => (L.xi.indexOf(id) >= 0 ? 0 : L.bench.indexOf(id) >= 0 ? 1 : 2);
     let sel = null; // {type:'slot', i} | {type:'pl', id}
     const kit = team.kit.home;
     let first = true;
@@ -327,7 +331,7 @@
     };
     const draw = () => {
       const slots = DB.FORMATIONS[L.formation];
-      const squad = DB.teamPlayers(w, tid).sort((a, b) => { const ia = L.xi.indexOf(a.id), ib = L.xi.indexOf(b.id); if ((ia >= 0) !== (ib >= 0)) return ia >= 0 ? -1 : 1; if (ia >= 0) return ia - ib; return ['POR', 'DEF', 'MED', 'DEL'].indexOf(a.line) - ['POR', 'DEF', 'MED', 'DEL'].indexOf(b.line) || b.ovr - a.ovr; });
+      const squad = DB.teamPlayers(w, tid).sort((a, b) => { const ga = grpOf(a.id), gb = grpOf(b.id); if (ga !== gb) return ga - gb; if (ga === 0) return L.xi.indexOf(a.id) - L.xi.indexOf(b.id); return ['POR', 'DEF', 'MED', 'DEL'].indexOf(a.line) - ['POR', 'DEF', 'MED', 'DEL'].indexOf(b.line) || b.ovr - a.ovr; });
       const pitch = slots.map((s, i) => {
         const p = w.players[L.xi[i]];
         const pen = p ? DB.posPenalty(p, s[0]) : 0; const bad = pen > 3; const warn = pen > 0 && pen <= 3;
@@ -346,9 +350,13 @@
         (o.compNote ? '<div class="panel" style="padding:8px 12px">' + o.compNote + '</div>' : '') + (o.report ? '<div class="panel report">' + o.report(L, T) + '</div>' : '') +
         '<div class="lineup"><div><div class="pitchwrap"><div class="pitchbox"><div class="cc"></div>' + pitch + '</div>' + subMenu(slots) + '</div><p class="muted">Borde amarillo: juega en otra posición de su misma línea (rinde un poco menos). Borde rojo: juega en otra línea y rinde bastante menos. Los jugadores polivalentes (posiciones extra en gris) no pierden nivel en ellas.</p></div>' +
         '<div class="panel sqpanel" style="padding:6px"><div class="tbl-wrap" style="max-height:70vh;overflow-y:auto"><table class="tbl sq"><thead><tr><th>#</th><th>Pos</th><th>Jugador</th><th class="num">Med</th><th>Físico</th><th class="num hide-sm">Moral</th><th></th></tr></thead><tbody>' +
-        squad.map((p, n) => { const i = L.xi.indexOf(p.id); const selSlot = sel && sel.type === 'slot' ? slots[sel.i][0] : null;
+        squad.map((p, n) => { const i = L.xi.indexOf(p.id); const g = grpOf(p.id); const selSlot = sel && sel.type === 'slot' ? slots[sel.i][0] : null;
           const fits = selSlot && i < 0 && DB.available(p) && DB.posPenalty(p, selSlot) === 0;
-          return '<tr class="click ' + (sel && sel.type === 'pl' && sel.id === p.id ? 'sel ' : '') + (fits ? 'fitpos ' : '') + (i < 0 && (n === 0 || L.xi.indexOf(squad[n - 1].id) >= 0) ? 'bench1' : '') + '" data-act="pl" data-id="' + p.id + '"><td>' + p.num + '</td><td>' + UI.pos(p) + '</td><td>' + esc(p.name) + UI.status(p) + (i >= 0 ? '<span class="tag t-xi">' + DB.FORMATIONS[L.formation][i][0] + '</span>' : '') + '</td><td class="num">' + UI.ovr(p.ovr) + '</td><td style="white-space:nowrap">' + UI.fit(p.fit) + ' <small>' + Math.round(p.fit) + '%</small></td><td class="num hide-sm">' + Math.round(p.mor) + '</td><td><button class="btn alt" style="min-height:26px;padding:0 6px;font-size:11px" data-act="info" data-id="' + p.id + '" aria-label="Ficha de ' + esc(p.name) + '">i</button></td></tr>'; }).join('') +
+          const cnt = [L.xi.filter((x) => x !== null).length, L.bench.length, squad.filter((q) => grpOf(q.id) === 2).length];
+          const head = n === 0 || grpOf(squad[n - 1].id) !== g ? '<tr class="sq-grp g' + g + (g === 1 ? ' bench1' : '') + '"><td colspan="7"><b>' + ['Titulares', 'Suplentes', 'No convocados'][g] + '</b> <span>' + (g === 0 ? cnt[0] + '/11' : g === 1 ? cnt[1] + '/' + BENCH_MAX + ' · pueden entrar en el partido' : cnt[2] + ' · no viajan con el equipo') + '</span></td></tr>' : '';
+          const bbtn = g === 1 ? '<button class="btn alt sq-bb" data-act="benchDel" data-id="' + p.id + '" title="Quitar de la convocatoria" aria-label="Quitar a ' + esc(p.name) + ' de la convocatoria">−</button>'
+            : g === 2 ? '<button class="btn alt sq-bb" data-act="benchAdd" data-id="' + p.id + '" title="Convocar al banquillo" aria-label="Convocar a ' + esc(p.name) + ' al banquillo"' + (DB.available(p) && L.bench.length < BENCH_MAX ? '' : ' disabled') + '>+</button>' : '';
+          return head + '<tr class="click r' + g + ' ' + (sel && sel.type === 'pl' && sel.id === p.id ? 'sel ' : '') + (fits ? 'fitpos ' : '') + '" data-act="pl" data-id="' + p.id + '"><td>' + p.num + '</td><td>' + UI.pos(p) + '</td><td>' + esc(p.name) + UI.status(p) + (i >= 0 ? '<span class="tag t-xi">' + DB.FORMATIONS[L.formation][i][0] + '</span>' : g === 1 ? '<span class="tag t-sup">SUP</span>' : '') + '</td><td class="num">' + UI.ovr(p.ovr) + '</td><td style="white-space:nowrap">' + UI.fit(p.fit) + ' <small>' + Math.round(p.fit) + '%</small></td><td class="num hide-sm">' + Math.round(p.mor) + '</td><td style="white-space:nowrap">' + bbtn + '<button class="btn alt" style="min-height:26px;padding:0 6px;font-size:11px" data-act="info" data-id="' + p.id + '" aria-label="Ficha de ' + esc(p.name) + '">i</button></td></tr>'; }).join('') +
         '</tbody></table></div></div></div></div>' + hint(slots),
         {
           done: () => { const v = DB.validLineup(w, tid, L); o.onDone(v, T); },
@@ -357,6 +365,11 @@
           tac: (el) => { T[el.dataset.k] = el.dataset.v; render(); },
           auto: () => { if (o.autoFn) { const r = o.autoFn(L.formation); L = r.lineup; if (r.tactics) Object.assign(T, r.tactics); if (r.msg) UI.toast(r.msg); } else L = DB.autoLineup(w, tid, L.formation); sel = null; render(); },
           info: (el, e) => { e.stopPropagation(); UI.playerModal(w, +el.dataset.id, {}); },
+          benchAdd: (el, e) => { e.stopPropagation(); const p = w.players[+el.dataset.id];
+            if (!DB.available(p)) { UI.toast(p.name + (p.inj > 0 ? ' está lesionado.' : ' está sancionado.')); return; }
+            if (L.bench.length >= BENCH_MAX) { UI.toast('El banquillo ya tiene ' + BENCH_MAX + ' suplentes: quita antes a uno.'); return; }
+            L.bench.push(p.id); render(); },
+          benchDel: (el, e) => { e.stopPropagation(); const id = +el.dataset.id; L.bench = L.bench.filter((x) => x !== id); render(); },
           slot: (el) => {
             const i = +el.dataset.i;
             let go = null;
@@ -383,7 +396,7 @@
     const subOptions = (slotRole) => {
       const gk = slotRole === 'POR';
       return DB.teamPlayers(w, tid).filter((p) => L.xi.indexOf(p.id) < 0 && (p.role === 'POR') === gk)
-        .map((p) => ({ p, pen: DB.posPenalty(p, slotRole), eff: DB.effOvr(p, slotRole), ok: DB.available(p) }))
+        .map((p) => ({ p, pen: DB.posPenalty(p, slotRole), eff: DB.effOvr(p, slotRole), ok: DB.available(p), sup: L.bench.indexOf(p.id) >= 0 }))
         .sort((a, b) => (b.ok - a.ok) || (a.pen - b.pen) || (b.eff - a.eff));
     };
     const subMenu = (slots) => {
@@ -397,7 +410,7 @@
         const p = o.p; const cls = !o.ok ? 'na' : o.pen === 0 ? 'ok' : o.pen <= 3 ? 'warn' : 'bad';
         const diff = cur ? Math.round(o.eff) - Math.round(DB.effOvr(cur, s[0])) : null;
         return h + '<li class="lu-opt ' + cls + '"><button data-act="sub" data-id="' + p.id + '"' + (o.ok ? '' : ' disabled') + ' aria-label="Entra ' + esc(p.name) + ', ' + Math.round(o.eff) + ' de media en ' + s[0] + '">' +
-          '<span class="lu-num">' + p.num + '</span>' + UI.pos(p) + '<span class="lu-nm">' + esc(p.short) + UI.status(p) + '</span>' +
+          '<span class="lu-num">' + p.num + '</span>' + UI.pos(p) + '<span class="lu-nm">' + esc(p.short) + UI.status(p) + '</span>' + (o.sup ? '<span class="lu-tag sup" title="Suplente convocado">SUP</span>' : '<span class="lu-tag nc" title="No convocado: si entra, el titular ocupa su lugar">NC</span>') +
           '<span class="lu-fit" title="Estado físico ' + Math.round(p.fit) + '%"><i style="width:' + Math.round(p.fit) + '%;background:' + UI.fitColor(p.fit) + '"></i></span>' +
           '<span class="lu-eff">' + Math.round(o.eff) + '</span>' + (diff !== null && o.ok ? '<span class="lu-diff ' + (diff > 0 ? 'up' : diff < 0 ? 'dn' : '') + '">' + (diff > 0 ? '+' : '') + diff + '</span>' : '<span class="lu-diff"></span>') +
           '</button><button class="lu-i" data-act="subInfo" data-id="' + p.id + '" aria-label="Ficha de ' + esc(p.name) + '">i</button></li>';
@@ -407,7 +420,7 @@
       return '<div class="lu-menu ' + (top < 55 ? 'down' : 'up') + '" style="' + pos + '" role="dialog" aria-label="Cambios para ' + esc(DB.ROLE_NAME[s[0]]) + '">' +
         '<div class="lu-mh"><span><b>' + s[0] + '</b> · ' + (cur ? 'Sale ' + esc(cur.short) + ' (' + Math.round(DB.effOvr(cur, s[0])) + ')' : 'Puesto vacío') + '</span><button class="lu-x" data-act="cancelSel" data-esc="1" aria-label="Cerrar">✕</button></div>' +
         (opts.length ? '<ul>' + items + '</ul>' : '<p class="lu-empty">' + (s[0] === 'POR' ? 'No tienes otro portero en la plantilla.' : 'No hay suplentes de campo.') + '</p>') +
-        '<div class="lu-mf">' + (s[0] === 'POR' ? 'Al portero solo lo sustituye otro portero. ' : '') + 'Número grande: media en este puesto. También puedes tocar otro titular del campo para intercambiarlos.</div></div>';
+        '<div class="lu-mf">' + (s[0] === 'POR' ? 'Al portero solo lo sustituye otro portero. ' : '') + 'Número grande: media en este puesto. SUP: suplente convocado (el titular pasa al banquillo). NC: no convocado. También puedes tocar otro titular del campo para intercambiarlos.</div></div>';
     };
     // aviso fijo abajo mientras hay un cambio a medias
     const hint = (slots) => {
@@ -420,10 +433,15 @@
     const assign = (i, id) => {
       const p = w.players[id];
       if (!DB.available(p)) { UI.toast(p.name + (p.inj > 0 ? ' está lesionado.' : ' está sancionado.')); return; }
-      const cur = L.xi.indexOf(id);
-      if (cur >= 0) { L.xi[cur] = L.xi[i]; }
+      const cur = L.xi.indexOf(id); const out = L.xi[i];
+      if (cur >= 0) { L.xi[cur] = out; L.xi[i] = id; return; }   // dos titulares: se intercambian
+      const bi = L.bench.indexOf(id);
       L.xi[i] = id;
-      L.bench = (L.bench || []).filter((x) => L.xi.indexOf(x) < 0);
+      // el que sale ocupa el sitio del que entra: si entra un suplente, el titular pasa al banquillo;
+      // si entra un no convocado, el titular va al banquillo si hay hueco y, si no, se queda fuera
+      if (bi >= 0) { if (out !== null) L.bench[bi] = out; else L.bench.splice(bi, 1); }
+      else if (out !== null) { if (L.bench.length < BENCH_MAX) L.bench.push(out); else UI.toast(w.players[out].short + ' queda no convocado: el banquillo está completo.'); }
+      L.bench = L.bench.filter((x) => L.xi.indexOf(x) < 0);
     };
     render();
   };
