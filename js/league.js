@@ -80,13 +80,14 @@
     LG.news(st, 'El mercado de fichajes está abierto hasta la jornada 29.', 'market');
     if (opts.team2 && opts.team2 !== opts.team) LG.addManager(st, opts.team2, opts.name2, R);
     st.squadChg = {};
+    LG.refreshTransferList(st);
     LG.flushBackground(st);
     return st;
   };
 
   // ---------- PARTIDA DE DOS JUGADORES (por turnos, mismo dispositivo)
   // Los datos propios de cada mánager se guardan en st.mgrs; los del mánager activo están en el nivel superior de st.
-  LG.MGR_FIELDS = ['userTeam', 'userName', 'lineup', 'tactics', 'training', 'board', 'staff', 'staffMarket', 'offers', 'offerLog', 'youthUsed', 'finance', 'trophies', 'ach', 'lastUser', 'fired', 'outOfLeague', 'tacticBonus', 'lastAttendance'];
+  LG.MGR_FIELDS = ['userTeam', 'userName', 'lineup', 'tactics', 'training', 'board', 'staff', 'staffMarket', 'offers', 'offerLog', 'youthUsed', 'finance', 'trophies', 'ach', 'lastUser', 'fired', 'outOfLeague', 'tacticBonus', 'lastAttendance', 'mktLog'];
   LG.isMulti = (st) => !!(st.mgrs && st.mgrs.length > 1);
   LG.nMgrs = (st) => (st.mgrs ? st.mgrs.length : 1);
   LG.switchTo = function (st, i) {
@@ -753,7 +754,7 @@
   LG.askingPrice = function (st, p) {
     const mates = DB.teamPlayers(st.world, p.team).sort((a, b) => b.ovr - a.ovr);
     const rank = mates.indexOf(p);
-    const f = st.world.teams[p.team].div >= 4 ? 1.3 : rank < 3 ? 1.45 : rank < 11 ? 1.2 : 1.0;
+    const f = LG.isListed(st, p) ? LG.TL_DISC : st.world.teams[p.team].div >= 4 ? 1.3 : rank < 3 ? 1.45 : rank < 11 ? 1.2 : 1.0;   // transferible: su club lo deja salir más barato
     const dd = p.team !== st.userTeam ? 1.08 - 0.035 * LG.stf(st, 'dirdep') : 1;   // el director deportivo negocia a la baja
     return Math.round(p.value * f * dd * 10) / 10;
   };
@@ -762,6 +763,8 @@
     const w = st.world; const p = w.players[pid]; const me = LG.team(st, st.userTeam);
     if (!LG.isWindow(st)) return { ok: false, msg: 'El mercado está cerrado desde la jornada 30 hasta la próxima temporada.' };
     if (!p || p.team === st.userTeam) return { ok: false, msg: 'Jugador no disponible.' };
+    if (p.loan) return { ok: false, msg: p.name + ' está cedido en el ' + LG.team(st, p.team).short + ' hasta final de temporada: no se puede traspasar.' };
+    if (LG.mktUsed(st, 'buy')) return { ok: false, msg: LG.MSG_BUY };
     if (LG.isManaged(st, p.team)) return LG.humanOffer(st, p, amount);
     const sc = st.squadChg && st.squadChg[p.team];
     if (sc && sc.out >= LG.MAX_CHANGES && LG.team(st, p.team).div <= 2) return { ok: false, msg: 'El ' + LG.team(st, p.team).short + ' ya ha cerrado su plantilla: no venderá más jugadores esta temporada.' };
@@ -775,13 +778,14 @@
     if (st.offerLog && st.offerLog[pid] === st.day) return { ok: false, msg: 'El ' + seller.short + ' ya ha rechazado una oferta tuya esta jornada.' };
     // voluntad del jugador
     const myStr = DB.teamStrength(w, st.userTeam), hisStr = DB.teamStrength(w, p.team);
-    if (me.div > seller.div && p.ovr >= 74 && amount < LG.askingPrice(st, p) * 1.6) return { ok: false, msg: p.name + ' no quiere bajar a Segunda División.' };
+    const listed = LG.isListed(st, p);   // un transferible quiere salir: no pone pegas al proyecto
+    if (!listed && me.div > seller.div && p.ovr >= 74 && amount < LG.askingPrice(st, p) * 1.6) return { ok: false, msg: p.name + ' no quiere bajar a Segunda División.' };
     if (foreign && p.ovr > myStr + 12) return { ok: false, msg: p.name + ' no ve atractivo el proyecto: prefiere seguir en el ' + seller.short + '.' };
     if (foreign && p.ovr >= 84 && me.div === 2) return { ok: false, msg: p.name + ' no quiere jugar en Segunda División.' };
-    if (!foreign && p.ovr > myStr + 9 && hisStr > myStr + 4) return { ok: false, msg: p.name + ' prefiere seguir en un club más ambicioso.' };
+    if (!listed && !foreign && p.ovr > myStr + 9 && hisStr > myStr + 4) return { ok: false, msg: p.name + ' prefiere seguir en un club más ambicioso.' };
     const ask = LG.askingPrice(st, p);
     st.offerLog = st.offerLog || {};
-    if (amount >= ask) { LG.transfer(st, p, st.userTeam, amount); return { ok: true, msg: '¡Fichaje cerrado! ' + p.name + ' llega por ' + U.money(amount) + '.' }; }
+    if (amount >= ask) { LG.transfer(st, p, st.userTeam, amount); LG.mktMark(st, 'buy'); return { ok: true, msg: '¡Fichaje cerrado! ' + p.name + ' llega por ' + U.money(amount) + '.' }; }
     if (amount >= ask * 0.85) return { ok: false, counter: ask, msg: 'El ' + seller.short + ' pide ' + U.money(ask) + '. ¿Aceptas su contraoferta?' };
     st.offerLog[pid] = st.day;
     return { ok: false, msg: 'Oferta rechazada. El ' + seller.short + ' la considera insuficiente.' };
@@ -793,6 +797,7 @@
   LG.humanOffer = function (st, p, amount) {
     const w = st.world; const me = LG.team(st, st.userTeam); const seller = LG.team(st, p.team); const M = LG.mgrData(st, p.team);
     const [lo, hi] = LG.humanRange(p); amount = Math.round(amount * 10) / 10;
+    if (p.loan) return { ok: false, msg: p.name + ' está cedido hasta final de temporada: no se puede traspasar.' };
     if (p.retiring) return { ok: false, msg: p.name + ' ha anunciado su retirada al final de la temporada y no puede ser traspasado.' };
     if (me.parent) return { ok: false, msg: 'Los filiales no fichan: solo pueden subir jugadores de su cantera.' };
     if (amount < lo || amount > hi) return { ok: false, msg: 'Entre mánagers la oferta debe estar entre el 50% y el 150% del valor real de ' + p.name + ': de ' + U.money(lo) + ' a ' + U.money(hi) + '.' };
@@ -814,7 +819,7 @@
     chg(toId, 'in'); chg(p.team, 'out'); const from = w.teams[p.team], to = w.teams[toId];
     from.budget = Math.round((from.budget + fee) * 100) / 100; to.budget = Math.round((to.budget - fee) * 100) / 100;
     const oldTeam = p.team;
-    p.team = toId; p.yel = 0; p.mor = 75; DB.touch(w);
+    p.team = toId; p.yel = 0; p.mor = 75; delete p.tl; DB.touch(w);
     if (p.fx) { delete p.fx; st.fxOut = st.fxOut || {}; st.fxOut[p.id] = 1; }   // deja de ser plantilla de referencia
     const used = new Set(DB.teamPlayers(w, toId).filter((q) => q !== p).map((q) => q.num));
     if (used.has(p.num)) { let n = p.num; for (let k = 1; k < 99; k++) if (!used.has(k) && k > 12) { n = k; break; } p.num = n; }
@@ -846,7 +851,7 @@
       const line = R.pick(lines);
       const weakest = mine.filter((p) => p.line === line).sort((a, c) => a.ovr - c.ovr)[0];
       const thr = weakest ? weakest.ovr + 2 : 60;
-      const cands = Object.values(w.players).filter((p) => p.line === line && !p.retiring && p.team !== b.id && !LG.isManaged(st, p.team) && room(p.team, 'out') && w.teams[p.team].div <= 3 && p.ovr >= thr && p.ovr <= thr + 8 && p.age <= 31)
+      const cands = Object.values(w.players).filter((p) => p.line === line && !p.retiring && !p.loan && p.team !== b.id && !LG.isManaged(st, p.team) && room(p.team, 'out') && w.teams[p.team].div <= 3 && p.ovr >= thr && p.ovr <= thr + 8 && p.age <= 31)
         .filter((p) => { const pr = LG.askingPrice(st, p); return pr <= b.budget * 0.7 && DB.teamPlayers(w, p.team).length > 19; });
       if (!cands.length) continue;
       const p = R.pick(cands);
@@ -855,7 +860,7 @@
   };
 
   LG.incomingOffers = function (st, R) {
-    const w = st.world; const mine = DB.teamPlayers(w, st.userTeam).sort((a, b) => b.ovr - a.ovr);
+    const w = st.world; const mine = DB.teamPlayers(w, st.userTeam).filter((p) => !p.loan).sort((a, b) => b.ovr - a.ovr);
     const nOff = R.int(0, 2);
     for (let i = 0; i < nOff; i++) {
       const p = R.pick(mine.slice(0, 16)); if (!p || p.retiring) continue;
@@ -874,6 +879,7 @@
     const o = st.offers.find((x) => x.id === oid); if (!o) return { ok: false, msg: 'La oferta ha caducado.' };
     const p = st.world.players[o.pid];
     if (!p || p.team !== st.userTeam) return { ok: false, msg: 'El jugador ya no está en tu plantilla.' };
+    if (p.loan) return { ok: false, msg: p.name + ' está cedido: no puedes venderlo.' };
     if (p.retiring) return { ok: false, msg: p.name + ' ha anunciado su retirada y no puede ser traspasado.' };
     if (DB.teamPlayers(st.world, st.userTeam).length <= 18) return { ok: false, msg: 'No puedes quedarte con menos de 18 jugadores.' };
     if (st.world.teams[o.from].budget < o.amount) return { ok: false, msg: 'El comprador ya no tiene dinero suficiente.' };
@@ -881,7 +887,10 @@
       if (!LG.isWindow(st)) return { ok: false, msg: 'El mercado está cerrado.' };
       if (DB.teamPlayers(st.world, o.from).length >= 30) return { ok: false, msg: 'La plantilla del ' + st.world.teams[o.from].short + ' ya está completa (30 jugadores).' };
     }
-    LG.transfer(st, p, o.from, o.amount);
+    if (LG.mktUsed(st, 'sell')) return { ok: false, msg: LG.MSG_SELL };
+    if (o.human && LG.own(st, o.from, () => LG.mktUsed(st, 'buy'))) return { ok: false, msg: 'El ' + st.world.teams[o.from].short + ' ya ha cerrado un fichaje en esta jornada.' };
+    LG.transfer(st, p, o.from, o.amount); LG.mktMark(st, 'sell');
+    if (o.human) LG.own(st, o.from, () => LG.mktMark(st, 'buy'));
     st.offers = st.offers.filter((x) => x.pid !== o.pid);
     return { ok: true, msg: p.name + ' vendido al ' + st.world.teams[o.from].short + ' por ' + U.money(o.amount) + '.' };
   };
@@ -892,6 +901,7 @@
   };
   LG.listForSale = function (st, pid) {
     const w = st.world; const p = w.players[pid]; const R = LG.rng(st);
+    if (p.loan) return { ok: false, msg: p.name + ' está cedido por el ' + LG.team(st, p.loan.from).short + ': no puedes venderlo.' };
     if (p.retiring) return { ok: false, msg: p.name + ' se retira al final de la temporada: nadie puede ficharlo.' };
     if (!LG.isWindow(st)) return { ok: false, msg: 'El mercado está cerrado desde la jornada 30: espera a la próxima temporada para vender.' };
     const buyers = st.div[1].concat(st.div[2], st.div[3], p.ovr >= 68 ? (st.div[5] || []).filter((id) => w.teams[id] && w.teams[id].base >= p.ovr - 6 && w.teams[id].base <= p.ovr + 12) : []).filter((id) => !LG.isManaged(st, id) && (!st.squadChg || !st.squadChg[id] || st.squadChg[id].in < LG.MAX_CHANGES) && !w.teams[id].parent && w.teams[id].budget > p.value * 0.6 && DB.teamStrength(w, id) >= p.ovr - 12 && DB.teamPlayers(w, id).length < 28);
@@ -903,6 +913,90 @@
       st.offers.push({ id: 'l' + st.day + '_' + i + '_' + p.id + '_' + Math.floor(R() * 1e6), pid, from: buyers[i], amount, day: st.day });
     }
     return { ok: true, msg: 'Has recibido ' + n + ' oferta(s) por ' + p.name + '.' };
+  };
+
+  // ---------- un fichaje (o cesión) y una venta por jornada
+  LG.mktUsed = (st, k) => !!(st.mktLog && st.mktLog.s === st.season && st.mktLog.d === st.day && st.mktLog[k]);
+  LG.mktMark = function (st, k) {
+    if (!st.mktLog || st.mktLog.s !== st.season || st.mktLog.d !== st.day) st.mktLog = { s: st.season, d: st.day };
+    st.mktLog[k] = 1;
+  };
+  LG.MSG_BUY = 'Ya has cerrado un fichaje en esta jornada. Podrás fichar de nuevo en la próxima.';
+  LG.MSG_SELL = 'Ya has vendido un jugador en esta jornada. Podrás vender otro en la próxima.';
+
+  // ---------- transferibles y cesiones
+  // Cada club de la IA pone en la lista de transferibles a 2 o 3 jugadores que le sobran (suplentes o veteranos).
+  // Salen un 25% más baratos, no ponen pegas al proyecto y son los únicos que se pueden pedir cedidos.
+  LG.TL_DISC = 0.75;      // precio de un transferible respecto a su valor
+  LG.LOAN_FEE = 0.12;     // la cesión cuesta el 12% de su valor (más su salario, que paga tu club mientras esté cedido)
+  LG.MAX_LOANS = 4;       // cedidos a la vez en tu plantilla
+  LG.isListed = (st, p) => !!(p && p.tl === st.season && !p.loan && !p.retiring && !p.fx && st.world.teams[p.team] && !LG.isManaged(st, p.team));
+  LG.refreshTransferList = function (st) {
+    const w = st.world; const R = U.rng(U.hash('tl' + (st.seed || 0) + '_' + st.season));
+    Object.values(w.players).forEach((p) => { if (p.tl) delete p.tl; });
+    [1, 2, 3].forEach((d) => (st.div[d] || []).forEach((id) => {
+      const t = w.teams[id]; if (!t || t.foreign || LG.isManaged(st, id)) return;
+      const sq = DB.teamPlayers(w, id).filter((p) => !p.retiring && !p.loan).sort((a, b) => b.ovr - a.ovr);
+      if (sq.length <= 19) return;   // plantillas cortas: no se desprenden de nadie
+      const cands = R.shuffle(sq.filter((p, i) => i >= 13 || (i >= 9 && p.age >= 31)));
+      cands.slice(0, sq.length >= 25 ? 3 : 2).forEach((p) => { p.tl = st.season; });
+    }));
+    st.tlSeason = st.season;
+  };
+  // transferibles que se pueden negociar ahora mismo (el club no ha cerrado su plantilla y no se queda corto)
+  LG.transferList = function (st) {
+    const w = st.world;
+    return Object.values(w.players).filter((p) => {
+      if (!LG.isListed(st, p) || p.team === st.userTeam) return false;
+      const t = w.teams[p.team]; const sc = st.squadChg && st.squadChg[p.team];
+      if (sc && sc.out >= LG.MAX_CHANGES && t.div <= 2) return false;
+      return DB.teamPlayers(w, p.team).length > 18;
+    });
+  };
+  LG.loanFee = (p) => Math.max(0.1, Math.round(p.value * LG.LOAN_FEE * 10) / 10);
+  LG.loanCount = (st, tid) => DB.teamPlayers(st.world, tid).filter((p) => p.loan).length;
+  LG.freeNumber = function (w, p, tid) {
+    const used = new Set(DB.teamPlayers(w, tid).filter((q) => q !== p).map((q) => q.num));
+    if (used.has(p.num)) { for (let k = 13; k < 99; k++) if (!used.has(k)) { p.num = k; break; } }
+  };
+  LG.requestLoan = function (st, pid) {
+    const w = st.world; const p = w.players[pid]; const me = LG.team(st, st.userTeam);
+    if (!LG.isWindow(st)) return { ok: false, msg: 'El mercado está cerrado desde la jornada 30 hasta la próxima temporada.' };
+    if (!p || p.team === st.userTeam) return { ok: false, msg: 'Jugador no disponible.' };
+    if (LG.mktUsed(st, 'buy')) return { ok: false, msg: LG.MSG_BUY };
+    if (!LG.isListed(st, p)) return { ok: false, msg: 'Los clubes solo ceden a los jugadores que tienen en la lista de transferibles.' };
+    const seller = LG.team(st, p.team);
+    if (me.parent) return { ok: false, msg: 'Los filiales no fichan: solo pueden subir jugadores de su cantera.' };
+    const sc = st.squadChg && st.squadChg[p.team];
+    if (sc && sc.out >= LG.MAX_CHANGES && seller.div <= 2) return { ok: false, msg: 'El ' + seller.short + ' ya ha cerrado su plantilla: no dejará salir a nadie más esta temporada.' };
+    if (DB.teamPlayers(w, p.team).length <= 18) return { ok: false, msg: 'El ' + seller.short + ' no quiere desprenderse de más jugadores.' };
+    if (DB.teamPlayers(w, st.userTeam).length >= 30) return { ok: false, msg: 'Tu plantilla ya tiene 30 jugadores. Vende antes de pedir una cesión.' };
+    if (LG.loanCount(st, st.userTeam) >= LG.MAX_LOANS) return { ok: false, msg: 'Ya tienes ' + LG.MAX_LOANS + ' jugadores cedidos: es el máximo.' };
+    const fee = LG.loanFee(p);
+    if (fee > me.budget) return { ok: false, msg: 'No tienes presupuesto suficiente para la cesión (' + U.money(fee) + ').' };
+    // el jugador quiere minutos: no baja de categoría si es claramente mejor que tu plantilla
+    if (me.div > seller.div && p.ovr > DB.teamStrength(w, st.userTeam) + 8) return { ok: false, msg: p.name + ' prefiere una cesión a un club de Primera.' };
+    const from = p.team;
+    if (!LG.isManaged(st, from)) { st.squadChg = st.squadChg || {}; const c = st.squadChg[from] = st.squadChg[from] || { in: 0, out: 0 }; c.out++; }
+    seller.budget = Math.round((seller.budget + fee) * 100) / 100; me.budget = Math.round((me.budget - fee) * 100) / 100;
+    p.loan = { from, s: st.season }; delete p.tl; LG.mktMark(st, 'buy');
+    p.team = st.userTeam; p.yel = 0; p.mor = 75; DB.touch(w);
+    LG.freeNumber(w, p, st.userTeam);
+    st.finance.log.unshift({ s: st.season, d: st.day, inc: 0, exp: fee, items: [['Cesión de ' + p.name, -fee]], bal: me.budget });
+    LG.news(st, 'Mercado: ' + p.name + ' llega cedido desde el ' + seller.short + ' hasta final de temporada (' + U.money(fee) + ').', 'market');
+    return { ok: true, msg: '¡Cesión cerrada! ' + p.name + ' llega cedido hasta final de temporada por ' + U.money(fee) + '. Tu club paga su salario (' + U.money(p.wage) + '/temporada).' };
+  };
+  // al empezar la temporada, los cedidos vuelven a su club
+  LG.endLoans = function (st) {
+    const w = st.world;
+    Object.values(w.players).forEach((p) => {
+      if (!p.loan) return;
+      const from = p.loan.from; const was = p.team; delete p.loan;
+      if (!w.teams[from] || from === was) return;
+      if (LG.isManaged(st, was)) LG.news(st, p.name + ' termina su cesión y vuelve al ' + w.teams[from].short + '.', 'market');
+      p.team = from; DB.touch(w); LG.freeNumber(w, p, from);
+    });
+    DB.touch(w);
   };
 
   // ---------- cantera
@@ -1497,6 +1591,7 @@
     const R = LG.rng(st); const w = st.world;
     st.div = st.pendingDivs; delete st.pendingDivs;
     [1, 2, 3, 4, 5].forEach((d) => (st.div[d] || []).forEach((id) => { if (w.teams[id]) w.teams[id].div = d; }));
+    LG.endLoans(st);   // los cedidos vuelven a su club
     // evolución de jugadores
     Object.values(w.players).forEach((p) => {
       if (p.fx) { p.st = { pj: 0, g: 0, a: 0, ta: 0, tr: 0, rat: 0, ps: 0 }; return; }   // plantillas extranjeras de referencia: no cambian
@@ -1560,6 +1655,7 @@
     // fichajes del verano: cierran el periodo de «3 cambios como mucho» de los equipos de la IA
     LG.aiTransfers(st, R, 14);
     st.squadChg = {};
+    LG.refreshTransferList(st);
     LG.forEachMgr(st, () => LG.news(st, 'Arranca la temporada ' + DB.SEASON_LABEL(st.season) + '. Objetivo de la directiva del ' + LG.team(st, st.userTeam).short + ': ' + st.board.objective.text + '.', 'board'));
     LG.flushBackground(st);
   };
@@ -1645,6 +1741,8 @@
     if (st.euro && MF.EU) MF.EU.repair(st);
     if (st.supes === undefined) st.supes = st.season === 2026 && !st.seasonOver && st.day < LG.SUPES_DAY ? LG.setupSupes(st, true) : null;
     Object.values(st.world.players).forEach((p) => { if (!p.alt) p.alt = DB.altRoles(p.name, p.role); });
+    const dm = st.world.players[1065]; if (dm && dm.name === 'Dani Martín Tenerife') { dm.name = 'Dani Martín'; dm.short = U.surname(dm.name); }   // sin el apellido «Tenerife»
+    if (st.tlSeason !== st.season && !st.seasonOver) LG.refreshTransferList(st);   // partidas anteriores: lista de transferibles
     if (st.euro === undefined && MF.EU) {
       st.euro = null;
       if (!st.seasonOver) { MF.EU.setup(st, st.season === 2026); LG.flushBackground(st, true); }   // las fechas ya pasadas se simulan

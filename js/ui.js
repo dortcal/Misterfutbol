@@ -147,6 +147,7 @@
     const k = DB.ctx, sv = DB.susFor(p, k), y = DB.yelFor(p, k), lim = DB.YEL_LIMIT(k);
     if (sv > 0) s += '<span class="tag t-sus" title="Sancionado: no puede jugar el próximo partido de ' + esc(DB.compName(k)) + '">S' + sv + '</span>';
     else if (y > 0) s += '<span class="tag t-yel' + (y >= lim - 1 ? ' risk' : '') + '" title="' + y + ' amarilla' + (y > 1 ? 's' : '') + ' en ' + esc(DB.compName(k)) + (y >= lim - 1 ? ': con otra se pierde el siguiente partido' : ' (sanción con ' + lim + ')') + '">' + y + '/' + lim + '</span>';
+    if (p.loan) s += '<span class="tag t-gen" title="Cedido hasta final de temporada">CED</span>';
     if (p.realYouth && p.age <= 21) s += '<span class="tag t-xi" title="Internacional con la selección española ' + esc(p.realYouth) + '">🇪🇸 ' + esc(p.realYouth) + '</span>';
     return s;
   };

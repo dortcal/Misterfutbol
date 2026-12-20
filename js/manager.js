@@ -426,14 +426,24 @@
     let actions = '', acts = {};
     if (mine) {
       const offers = st.offers.filter((o) => o.pid === pid);
-      actions = '<div class="panel"><h3>Mercado</h3>' + (offers.length ? MGR.offersHTML(offers) : '<p class="muted" style="margin:0 0 8px">' + (win ? 'Puedes ponerlo en venta para recibir ofertas (también de clubes extranjeros).' : 'El mercado está cerrado hasta la próxima temporada.') + '</p>') +
+      if (p.loan) actions = '<div class="panel"><h3>Cedido</h3><p class="muted" style="margin:0">Juega cedido por el ' + esc(T(p.loan.from).short) + ' hasta final de temporada: no puedes venderlo y vuelve a su club cuando empiece la próxima.</p></div>';
+      else actions = '<div class="panel"><h3>Mercado</h3>' + (offers.length ? MGR.offersHTML(offers) : '<p class="muted" style="margin:0 0 8px">' + (win ? 'Puedes ponerlo en venta para recibir ofertas (también de clubes extranjeros).' : 'El mercado está cerrado hasta la próxima temporada.') + '</p>') +
         (win ? '<button class="btn" data-act="sell">Poner en venta</button>' : '') + '</div>';
       acts = Object.assign(MGR.offerActs(() => { UI.closeModal(); refresh(); }), { sell: () => { const r = LG.listForSale(st, pid); UI.toast(r.msg); save(); MGR.playerModal(pid, refresh); } });
     } else {
       const ask = LG.askingPrice(st, p); const fx = T(p.team).div >= 4;
       const hum = LG.isManaged(st, p.team); const rg = hum ? LG.humanRange(p) : null;
       actions = '<div class="panel"><h3>Hacer una oferta</h3>' + (win ? '<p class="muted" style="margin-top:0">' + (hum ? 'Lo dirige ' + esc(LG.mgrData(st, p.team).userName) + ' (otro mánager). Entre mánagers la oferta debe estar entre ' + U.money(rg[0]) + ' y ' + U.money(rg[1]) + ' (del 50% al 150% de su valor real, ' + U.money(p.value) + '). La verá en su turno. Tu presupuesto: ' + U.money(T(st.userTeam).budget) + '.</p>' + '<!--' : '') + (fx ? 'Juega en el ' + esc(T(p.team).name) + ' (' + esc(T(p.team).country || '') + '). Su club pide en torno a ' : 'El ' + esc(T(p.team).short) + ' valora al jugador en torno a ') + U.money(ask) + '. Tu presupuesto: ' + U.money(T(st.userTeam).budget) + '.' + (fx ? ' Las estrellas solo aceptan proyectos a su altura.' : '') + '</p>' + (hum ? '-->' : '') + '<div class="row"><label class="f" style="flex:1">Importe (millones de €)<input type="number" id="offer" min="0" step="0.1" value="' + Math.max(0.1, Math.round(p.value * 10) / 10) + '"></label><button class="btn goldb" data-act="offer">Enviar oferta</button></div><div id="offerMsg"></div>' : '<p class="muted" style="margin:0">El mercado está cerrado desde la jornada 30 hasta la próxima temporada.</p>') + '</div>';
+      if (win && LG.isListed(st, p)) {
+        const fee = LG.loanFee(p);
+        actions = '<div class="panel tl-box"><h3><span class="tag t-tl">TRANSFERIBLE</span> Su club lo deja salir</h3><p class="muted" style="margin-top:0">El ' + esc(T(p.team).short) + ' lo ha puesto en la lista de transferibles: lo vende más barato y acepta cederlo hasta final de temporada por ' + U.money(fee) + ' (tu club paga su salario, ' + U.money(p.wage) + '/temporada). Cedidos ahora en tu plantilla: ' + LG.loanCount(st, st.userTeam) + ' de ' + LG.MAX_LOANS + '.</p><button class="btn goldb" data-act="loan">Pedir cesión · ' + U.money(fee) + '</button><div id="loanMsg"></div></div>' + actions;
+      } else if (p.loan) actions = '<div class="panel"><p class="muted" style="margin:0">Está cedido en el ' + esc(T(p.team).short) + ' hasta final de temporada (es del ' + esc(T(p.loan.from).short) + ').</p></div>';
       acts = {
+        loan: () => {
+          const r = LG.requestLoan(st, pid);
+          if (r.ok) { save(); UI.closeModal(); UI.toast(r.msg); A.sfxPlay('win'); refresh(); return; }
+          document.getElementById('loanMsg').innerHTML = '<p style="margin:8px 0 0;font-weight:700">' + esc(r.msg) + '</p>';
+        },
         offer: () => {
           const v = parseFloat(document.getElementById('offer').value); if (!(v > 0)) { UI.toast('Introduce un importe válido.'); return; }
           const r = LG.makeOffer(st, pid, v); const box = document.getElementById('offerMsg');
@@ -448,10 +458,41 @@
   };
 
   // ---------- mercado
-  MGR.mf = { line: 'ALL', div: 0, min: 65, max: 0, amin: 0, amax: 0, q: '', page: 0, sort: 'ovr' };
+  MGR.mf = { line: 'ALL', div: 0, min: 65, max: 0, amin: 0, amax: 0, q: '', page: 0, sort: 'ovr', tab: 'tl', tlLine: 'ALL', tlPage: 0 };
+  MGR.LINES = [['ALL', 'Todos'], ['POR', 'Porteros'], ['DEF', 'Defensas'], ['MED', 'Medios'], ['DEL', 'Delanteros']];
+  // pestañas del mercado: primero los transferibles y después el listado completo
+  MGR.marketTabs = function (F, nTl) {
+    return '<div class="tabs mk-tabs"><button class="tab ' + (F.tab === 'tl' ? 'on' : '') + '" data-act="mtab" data-v="tl">Transferibles <span class="mk-n">' + nTl + '</span></button><button class="tab ' + (F.tab === 'all' ? 'on' : '') + '" data-act="mtab" data-v="all"><span class="hide-sm">Todos los jugadores</span><span class="show-sm">Todos</span></button></div>' +
+      (LG.isWindow(MGR.st) ? '<p class="muted mk-limit">En cada jornada puedes cerrar <b>un fichaje</b> (o una cesión) y <b>una venta</b>. Esta jornada: fichaje ' + (LG.mktUsed(MGR.st, 'buy') ? '<b>ya hecho</b>' : '<b>disponible</b>') + ' · venta ' + (LG.mktUsed(MGR.st, 'sell') ? '<b>ya hecha</b>' : '<b>disponible</b>') + '.</p>' : '');
+  };
+  MGR.transferables = function () {
+    const st = MGR.st; const w = st.world; const F = MGR.mf; const me = T(st.userTeam);
+    const win = LG.isWindow(st);
+    const all = LG.transferList(st);
+    const list = all.filter((p) => F.tlLine === 'ALL' || p.line === F.tlLine).sort((a, b) => b.ovr - a.ovr || a.age - b.age);
+    const per = 40; const pages = Math.max(1, Math.ceil(list.length / per)); F.tlPage = Math.min(F.tlPage, pages - 1);
+    const shown = list.slice(F.tlPage * per, F.tlPage * per + per);
+    const offers = st.offers.filter((o) => w.players[o.pid] && w.players[o.pid].team === st.userTeam);
+    UI.show(MGR.top() + UI.head('Mercado de fichajes', (win ? 'Abierto hasta la jornada ' + LG.MARKET_CLOSE : 'CERRADO hasta la próxima temporada') + ' · Presupuesto ' + U.money(me.budget), 'back') + '<div class="wrap">' +
+      MGR.marketTabs(F, all.length) +
+      (offers.length ? '<div class="panel"><h3>Ofertas por tus jugadores</h3>' + MGR.offersHTML(offers) + '</div>' : '') +
+      '<div class="panel tl-box"><h3>Lista de transferibles</h3><p class="muted" style="margin:0 0 8px">Jugadores que sus clubes dejan salir: cuestan un 25% menos que su valor, no ponen pegas a tu proyecto y se pueden pedir <b>cedidos</b> hasta final de temporada por el ' + Math.round(LG.LOAN_FEE * 100) + '% de su valor (tu club paga su salario). Cedidos en tu plantilla: <b>' + LG.loanCount(st, st.userTeam) + ' de ' + LG.MAX_LOANS + '</b>.' + (win ? '' : ' <b>El mercado está cerrado hasta la próxima temporada.</b>') + '</p>' +
+      '<div class="tabs">' + MGR.LINES.map(([k, l]) => '<button class="tab ' + (F.tlLine === k ? 'on' : '') + '" data-act="tlf" data-v="' + k + '">' + l + '</button>').join('') + '</div></div>' +
+      '<div class="panel" style="padding:6px"><div class="tbl-wrap"><table class="tbl mk tlt"><thead><tr><th>Pos</th><th>Jugador</th><th>Club</th><th class="num">Med</th><th class="num">Edad</th><th class="num">Precio</th><th class="num">Cesión</th></tr></thead><tbody>' +
+      (shown.length ? shown.map((p) => '<tr class="click" data-act="pl" data-id="' + p.id + '"><td><span class="pos-tag l-' + p.line + '" title="' + esc(DB.ROLE_NAME[p.role]) + '">' + p.role + '</span></td><td><span class="hide-sm">' + esc(p.name) + '</span><span class="show-sm">' + esc(p.short) + '</span></td><td>' + GFX.badgeImg(w.teams[p.team], 18) + ' <span class="hide-sm">' + esc(w.teams[p.team].short) + '</span></td><td class="num">' + UI.ovr(p.ovr) + '</td><td class="num">' + p.age + '</td><td class="num">' + U.money(LG.askingPrice(st, p)) + ' <s class="muted hide-sm">' + U.money(p.value) + '</s></td><td class="num">' + U.money(LG.loanFee(p)) + '</td></tr>').join('') : '<tr><td colspan="7">' + (all.length ? 'No hay transferibles en esa posición.' : 'Ahora mismo ningún club tiene jugadores en la lista de transferibles.') + '</td></tr>') +
+      '</tbody></table></div>' + (pages > 1 ? '<div class="pager"><button class="btn alt" data-act="tpg" data-d="-1" ' + (F.tlPage <= 0 ? 'disabled' : '') + '>◀</button><span>Página ' + (F.tlPage + 1) + ' de ' + pages + ' · ' + list.length + ' jugadores</span><button class="btn alt" data-act="tpg" data-d="1" ' + (F.tlPage >= pages - 1 ? 'disabled' : '') + '>▶</button></div>' : '<p class="muted" style="margin:6px">' + list.length + ' jugadores</p>') + '</div></div>',
+      Object.assign(MGR.offerActs(() => MGR.market()), {
+        back: () => MGR.hub(),
+        mtab: (el) => { F.tab = el.dataset.v; MGR.market(); },
+        tlf: (el) => { F.tlLine = el.dataset.v; F.tlPage = 0; MGR.market(); },
+        tpg: (el) => { F.tlPage += +el.dataset.d; MGR.market(); },
+        pl: (el) => MGR.playerModal(+el.dataset.id, () => MGR.market()),
+      }));
+  };
   // atajos de edad del mercado: [etiqueta, edad mínima, edad máxima] (0 = sin límite)
   MGR.AGES = [['Cualquier edad', 0, 0], ['Promesas ≤21', 0, 21], ['22-27', 22, 27], ['28-31', 28, 31], ['Veteranos 32+', 32, 0]];
   MGR.market = function () {
+    const F0 = MGR.mf; if (F0.tab !== 'all') return MGR.transferables();
     const st = MGR.st; const w = st.world; const F = MGR.mf; const me = T(st.userTeam);
     const win = LG.isWindow(st);
     let list = Object.values(w.players).filter((p) => p.team !== st.userTeam && w.teams[p.team] && (F.div ? (F.div === 4 ? w.teams[p.team].div >= 4 : w.teams[p.team].div === F.div) : true) && (F.line === 'ALL' || p.line === F.line) && p.ovr >= F.min);
@@ -464,18 +505,20 @@
     const shown = list.slice(F.page * per, F.page * per + per);
     const offers = st.offers.filter((o) => w.players[o.pid] && w.players[o.pid].team === st.userTeam);
     UI.show(MGR.top() + UI.head('Mercado de fichajes', (win ? 'Abierto hasta la jornada ' + LG.MARKET_CLOSE : 'CERRADO hasta la próxima temporada') + ' · Presupuesto ' + U.money(me.budget), 'back') + '<div class="wrap">' +
+      MGR.marketTabs(F, LG.transferList(st).length) +
       (offers.length ? '<div class="panel"><h3>Ofertas por tus jugadores</h3>' + MGR.offersHTML(offers) + '</div>' : '') +
-      '<div class="panel" style="display:flex;flex-direction:column;gap:8px"><div class="row"><div class="tabs">' + [['ALL', 'Todos'], ['POR', 'Porteros'], ['DEF', 'Defensas'], ['MED', 'Medios'], ['DEL', 'Delanteros']].map(([k, l]) => '<button class="tab ' + (F.line === k ? 'on' : '') + '" data-act="f" data-k="line" data-v="' + k + '">' + l + '</button>').join('') + '</div></div>' +
+      '<div class="panel" style="display:flex;flex-direction:column;gap:8px"><div class="row"><div class="tabs">' + MGR.LINES.map(([k, l]) => '<button class="tab ' + (F.line === k ? 'on' : '') + '" data-act="f" data-k="line" data-v="' + k + '">' + l + '</button>').join('') + '</div></div>' +
       '<div class="row"><div class="tabs">' + [[0, 'Todas'], [1, 'Primera'], [2, 'Segunda'], [3, '1ª RFEF'], [4, 'Otras ligas']].map(([k, l]) => '<button class="tab ' + (F.div === k ? 'on' : '') + '" data-act="f" data-k="div" data-v="' + k + '">' + l + '</button>').join('') + '</div>' +
       '<label class="f" style="flex:1;min-width:140px">Buscar jugador o club<input type="text" id="mq" value="' + esc(F.q) + '" placeholder="Nombre…"></label>' +
       '<label class="f" style="width:110px">Media mínima<input type="number" id="mmin" min="40" max="95" value="' + F.min + '"></label><label class="f" style="width:130px">Precio máx. (M€)<input type="number" id="mmax" min="0" step="1" value="' + (F.max || '') + '" placeholder="sin límite"></label><button class="btn" data-act="apply">Filtrar</button></div>' +
       '<div class="row"><div class="tabs">' + MGR.AGES.map(([l, a, b]) => '<button class="tab ' + (F.amin === a && F.amax === b ? 'on' : '') + '" data-act="age" data-a="' + a + '" data-b="' + b + '">' + l + '</button>').join('') + '</div>' +
       '<label class="f" style="width:100px">Edad mín.<input type="number" id="amin" min="15" max="45" value="' + (F.amin || '') + '" placeholder="sin límite"></label><label class="f" style="width:100px">Edad máx.<input type="number" id="amax" min="15" max="45" value="' + (F.amax || '') + '" placeholder="sin límite"></label></div></div>' +
       '<div class="panel" style="padding:6px"><div class="tbl-wrap"><table class="tbl mk"><thead><tr><th>Pos</th><th>Jugador</th><th>Club</th><th class="num">Med</th><th class="num">Edad</th><th class="num">Precio</th></tr></thead><tbody>' +
-      (shown.length ? shown.map((p) => '<tr class="click" data-act="pl" data-id="' + p.id + '"><td>' + UI.pos(p) + '</td><td>' + esc(p.name) + '</td><td>' + GFX.badgeImg(w.teams[p.team], 18) + ' <span class="hide-sm">' + esc(w.teams[p.team].short) + '</span></td><td class="num">' + UI.ovr(p.ovr) + '</td><td class="num">' + p.age + '</td><td class="num">' + U.money(LG.askingPrice(st, p)) + '</td></tr>').join('') : '<tr><td colspan="6">No hay jugadores con esos filtros.</td></tr>') +
+      (shown.length ? shown.map((p) => '<tr class="click" data-act="pl" data-id="' + p.id + '"><td>' + UI.pos(p) + '</td><td>' + esc(p.name) + (LG.isListed(st, p) ? '<span class="tag t-tl" title="Transferible: más barato y se puede pedir cedido">T</span>' : '') + (p.loan ? '<span class="tag t-gen" title="Cedido hasta final de temporada">CED</span>' : '') + '</td><td>' + GFX.badgeImg(w.teams[p.team], 18) + ' <span class="hide-sm">' + esc(w.teams[p.team].short) + '</span></td><td class="num">' + UI.ovr(p.ovr) + '</td><td class="num">' + p.age + '</td><td class="num">' + U.money(LG.askingPrice(st, p)) + '</td></tr>').join('') : '<tr><td colspan="6">No hay jugadores con esos filtros.</td></tr>') +
       '</tbody></table></div><div class="pager"><button class="btn alt" data-act="pg" data-d="-1" ' + (F.page <= 0 ? 'disabled' : '') + '>◀</button><span>Página ' + (F.page + 1) + ' de ' + pages + ' · ' + list.length + ' jugadores</span><button class="btn alt" data-act="pg" data-d="1" ' + (F.page >= pages - 1 ? 'disabled' : '') + '>▶</button></div></div></div>',
       Object.assign(MGR.offerActs(() => MGR.market()), {
         back: () => MGR.hub(),
+        mtab: (el) => { F.tab = el.dataset.v; MGR.market(); },
         f: (el) => { F[el.dataset.k] = el.dataset.k === 'line' ? el.dataset.v : +el.dataset.v; F.page = 0; MGR.market(); },
         apply: () => {
           F.q = document.getElementById('mq').value.trim(); F.min = +document.getElementById('mmin').value || 0; F.max = +document.getElementById('mmax').value || 0;

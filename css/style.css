@@ -136,6 +136,11 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 15px; font-varian
 .pos-tag { display: inline-block; min-width: 34px; text-align: center; font-family: var(--f-display); font-size: 11px; line-height: 18px; color: #fff; border-radius: 2px; }
 .l-POR { background: #c77d0a; } .l-DEF { background: #2a6fb5; } .l-MED { background: #3f8f35; } .l-DEL { background: #c0392b; }
 .tag { display: inline-block; font-size: 11px; font-weight: 700; padding: 0 5px; border-radius: 2px; color: #fff; line-height: 16px; margin-left: 4px; font-family: var(--f-body); }
+.t-tl { background: #d9822b; }
+.mk-tabs { margin-bottom: 8px; } .mk-n { display: inline-block; min-width: 20px; padding: 0 5px; margin-left: 4px; border-radius: 9px; background: rgba(0,0,0,.25); font-size: .85em; }
+.tl-box { border-left: 4px solid #d9822b; }
+.mk-limit { margin: -2px 2px 8px; } .mk-tabs { display: flex; } .mk-tabs .tab { flex: 1 1 0; }
+@media (max-width: 520px) { table.tlt th, table.tlt td { padding-left: 3px; padding-right: 3px; font-size: 13px; } table.tlt td.num { white-space: nowrap; } table.tlt th { font-size: 11px; letter-spacing: 0; } table.tlt td { font-size: 12.5px; } }
 .t-inj { background: var(--red); } .t-sus { background: #222; } .t-xi { background: var(--bar); } .t-gen { background: #6c757d; }
 .t-yel { background: #f2c200; color: #1d2126; text-shadow: none; } .t-yel.risk { background: #ff8a00; color: #1d2126; box-shadow: 0 0 0 2px #1d2126 inset; }
 .teletipo .amarilla { color: #ffd84d; }
