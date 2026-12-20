@@ -44,6 +44,7 @@
     }
     if (e.key === 'Escape') {
       if (UI.modalOpen()) { UI.closeModal(); return; }
+      const esc1 = document.querySelector('.screen [data-esc]'); if (esc1) { esc1.click(); return; }
       const back = document.querySelector('.screen [data-act].back'); if (back) back.click(); return;
     }
     const hot = document.querySelector('.screen [data-key="' + e.key + '"]:not([disabled])');
@@ -337,13 +338,13 @@
       }).join('');
       const rating = DB.lineupRating(w, L);
       const seg = (k, v, opts) => '<div class="seg">' + opts.map(([x, l]) => '<button class="btn ' + (v === x ? 'on' : '') + '" data-act="tac" data-k="' + k + '" data-v="' + x + '">' + l + '</button>').join('') + '</div>';
-      UI.show(UI.head(o.title || 'Alineación', 'Toca un puesto y después un jugador para cambiarlo · Media del once: ' + rating.toFixed(1), 'done') + '<div class="wrap">' +
+      UI.show(UI.head(o.title || 'Alineación', 'Toca un jugador del campo para ver sus posibles cambios · Media del once: ' + rating.toFixed(1), 'done') + '<div class="wrap">' +
         '<div class="panel" style="display:flex;flex-direction:column;gap:8px"><div class="row"><b style="min-width:92px">SISTEMA</b><div class="seg">' + Object.keys(DB.FORMATIONS).map((f) => '<button class="btn ' + (f === L.formation ? 'on' : '') + '" data-act="form" data-f="' + f + '">' + f + '</button>').join('') + '</div></div>' +
         '<div class="row"><b style="min-width:92px">ESTILO</b>' + seg('style', T.style, [['defensiva', 'Defensivo'], ['equilibrada', 'Equilibrado'], ['ofensiva', 'Ofensivo']]) + '</div>' +
         '<div class="row"><b style="min-width:92px">PRESIÓN</b>' + seg('press', T.press, [['baja', 'Baja'], ['media', 'Media'], ['alta', 'Alta']]) + '</div>' +
         '<div class="row"><b style="min-width:92px">PASES</b>' + seg('passing', T.passing, [['corto', 'Cortos'], ['mixto', 'Mixtos'], ['largo', 'Largos']]) + '<span class="spacer"></span><button class="btn alt" data-act="auto">Once automático</button><button class="btn goldb" data-act="done">Confirmar</button></div></div>' +
         (o.compNote ? '<div class="panel" style="padding:8px 12px">' + o.compNote + '</div>' : '') + (o.report ? '<div class="panel report">' + o.report(L, T) + '</div>' : '') +
-        '<div class="lineup"><div><div class="pitchbox"><div class="cc"></div>' + pitch + '</div><p class="muted">Borde amarillo: juega en otra posición de su misma línea (rinde un poco menos). Borde rojo: juega en otra línea y rinde bastante menos. Los jugadores polivalentes (posiciones extra en gris) no pierden nivel en ellas.</p></div>' +
+        '<div class="lineup"><div><div class="pitchwrap"><div class="pitchbox"><div class="cc"></div>' + pitch + '</div>' + subMenu(slots) + '</div><p class="muted">Borde amarillo: juega en otra posición de su misma línea (rinde un poco menos). Borde rojo: juega en otra línea y rinde bastante menos. Los jugadores polivalentes (posiciones extra en gris) no pierden nivel en ellas.</p></div>' +
         '<div class="panel sqpanel" style="padding:6px"><div class="tbl-wrap" style="max-height:70vh;overflow-y:auto"><table class="tbl sq"><thead><tr><th>#</th><th>Pos</th><th>Jugador</th><th class="num">Med</th><th>Físico</th><th class="num hide-sm">Moral</th><th></th></tr></thead><tbody>' +
         squad.map((p, n) => { const i = L.xi.indexOf(p.id); const selSlot = sel && sel.type === 'slot' ? slots[sel.i][0] : null;
           const fits = selSlot && i < 0 && DB.available(p) && DB.posPenalty(p, selSlot) === 0;
@@ -362,9 +363,12 @@
             if (sel && sel.type === 'pl') { assign(i, sel.id); sel = null; }
             else if (sel && sel.type === 'slot' && sel.i !== i) { const t = L.xi[i]; L.xi[i] = L.xi[sel.i]; L.xi[sel.i] = t; sel = null; }
             else if (sel && sel.type === 'slot' && sel.i === i) sel = null;
-            else { sel = { type: 'slot', i }; go = 'list'; }   // titular elegido: acerca la lista para elegir quién entra
+            else sel = { type: 'slot', i };   // titular elegido: se abre el menú de cambios junto a él
             render(go);
+            if (sel && sel.type === 'slot') { const m = document.querySelector('.lu-menu'); if (m) { const b = m.querySelector('button[data-act="sub"]:not([disabled])'); if (b) b.focus({ preventScroll: true }); if (G.innerWidth > 760) { const r = m.getBoundingClientRect(); if (r.bottom > G.innerHeight) G.scrollTo({ top: G.scrollY + r.bottom - G.innerHeight + 12, behavior: 'smooth' }); } } }
           },
+          sub: (el) => { const i = sel && sel.type === 'slot' ? sel.i : -1; if (i < 0) return; assign(i, +el.dataset.id); sel = null; render(); },
+          subInfo: (el, e) => { e.stopPropagation(); UI.playerModal(w, +el.dataset.id, {}); },
           pl: (el) => {
             const id = +el.dataset.id; let go = null;
             if (sel && sel.type === 'slot') { assign(sel.i, id); sel = null; go = 'pitch'; }   // cambio hecho: vuelve al campo para verlo
@@ -374,9 +378,40 @@
           },
         }, null, !first);
     };
+    // menú de cambios de un titular: suplentes ordenados por lo bien que encajan en ese puesto.
+    // Al portero solo lo sustituye otro portero; a los de campo, solo jugadores de campo.
+    const subOptions = (slotRole) => {
+      const gk = slotRole === 'POR';
+      return DB.teamPlayers(w, tid).filter((p) => L.xi.indexOf(p.id) < 0 && (p.role === 'POR') === gk)
+        .map((p) => ({ p, pen: DB.posPenalty(p, slotRole), eff: DB.effOvr(p, slotRole), ok: DB.available(p) }))
+        .sort((a, b) => (b.ok - a.ok) || (a.pen - b.pen) || (b.eff - a.eff));
+    };
+    const subMenu = (slots) => {
+      if (!sel || sel.type !== 'slot') return '';
+      const i = sel.i; const s = slots[i]; const cur = w.players[L.xi[i]];
+      const opts = subOptions(s[0]);
+      const grp = (o) => (!o.ok ? 'No disponibles' : o.pen === 0 ? 'Su posición' : o.pen <= 3 ? 'Misma línea' : 'Otra línea');
+      let last = null;
+      const items = opts.map((o) => {
+        const g = grp(o); const h = g !== last ? '<li class="lu-grp">' + g + '</li>' : ''; last = g;
+        const p = o.p; const cls = !o.ok ? 'na' : o.pen === 0 ? 'ok' : o.pen <= 3 ? 'warn' : 'bad';
+        const diff = cur ? Math.round(o.eff) - Math.round(DB.effOvr(cur, s[0])) : null;
+        return h + '<li class="lu-opt ' + cls + '"><button data-act="sub" data-id="' + p.id + '"' + (o.ok ? '' : ' disabled') + ' aria-label="Entra ' + esc(p.name) + ', ' + Math.round(o.eff) + ' de media en ' + s[0] + '">' +
+          '<span class="lu-num">' + p.num + '</span>' + UI.pos(p) + '<span class="lu-nm">' + esc(p.short) + UI.status(p) + '</span>' +
+          '<span class="lu-fit" title="Estado físico ' + Math.round(p.fit) + '%"><i style="width:' + Math.round(p.fit) + '%;background:' + UI.fitColor(p.fit) + '"></i></span>' +
+          '<span class="lu-eff">' + Math.round(o.eff) + '</span>' + (diff !== null && o.ok ? '<span class="lu-diff ' + (diff > 0 ? 'up' : diff < 0 ? 'dn' : '') + '">' + (diff > 0 ? '+' : '') + diff + '</span>' : '<span class="lu-diff"></span>') +
+          '</button><button class="lu-i" data-act="subInfo" data-id="' + p.id + '" aria-label="Ficha de ' + esc(p.name) + '">i</button></li>';
+      }).join('');
+      const top = (1 - s[1] / 0.75) * 92 + 4; const left = s[2] * 100;
+      const pos = 'left:' + left + '%;top:' + top + '%;' + '--ax:' + (left < 30 ? '-15%' : left > 70 ? '-85%' : '-50%');
+      return '<div class="lu-menu ' + (top < 55 ? 'down' : 'up') + '" style="' + pos + '" role="dialog" aria-label="Cambios para ' + esc(DB.ROLE_NAME[s[0]]) + '">' +
+        '<div class="lu-mh"><span><b>' + s[0] + '</b> · ' + (cur ? 'Sale ' + esc(cur.short) + ' (' + Math.round(DB.effOvr(cur, s[0])) + ')' : 'Puesto vacío') + '</span><button class="lu-x" data-act="cancelSel" data-esc="1" aria-label="Cerrar">✕</button></div>' +
+        (opts.length ? '<ul>' + items + '</ul>' : '<p class="lu-empty">' + (s[0] === 'POR' ? 'No tienes otro portero en la plantilla.' : 'No hay suplentes de campo.') + '</p>') +
+        '<div class="lu-mf">' + (s[0] === 'POR' ? 'Al portero solo lo sustituye otro portero. ' : '') + 'Número grande: media en este puesto. También puedes tocar otro titular del campo para intercambiarlos.</div></div>';
+    };
     // aviso fijo abajo mientras hay un cambio a medias
     const hint = (slots) => {
-      if (!sel) return '';
+      if (!sel || sel.type === 'slot') return '';
       let txt;
       if (sel.type === 'slot') { const p = w.players[L.xi[sel.i]]; txt = '<b>' + slots[sel.i][0] + (p ? ' · ' + esc(p.short) : '') + '</b>: toca el jugador que entra. En verde, los de su posición.'; }
       else { const p = w.players[sel.id]; txt = '<b>' + (p ? esc(p.short) : '') + '</b>: toca el puesto del campo donde va a jugar.'; }
