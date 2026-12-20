@@ -517,3 +517,20 @@ table.tbl.sq .fit { width: 34px; }
 @media (max-width: 760px) {
   .lu-menu, .lu-menu.down, .lu-menu.up { position: fixed; left: 50% !important; top: auto !important; bottom: max(8px, env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); width: min(520px, calc(100% - 16px)); max-height: 62vh; }
 }
+/* ---------- titulares, suplentes y no convocados en la lista de la alineación */
+table.tbl.sq tr.sq-grp td { position: sticky; top: 29px; z-index: 2; padding: 5px 8px; color: #fff; font-size: 13px; letter-spacing: .02em; }
+table.tbl.sq tr.sq-grp b { font-family: var(--f-display); font-weight: 400; text-transform: uppercase; letter-spacing: .07em; margin-right: 6px; }
+table.tbl.sq tr.sq-grp span { font-weight: 700; opacity: .9; }
+table.tbl.sq tr.sq-grp.g0 td { background: var(--bar-lo); }
+table.tbl.sq tr.sq-grp.g1 td { background: var(--blue); }
+table.tbl.sq tr.sq-grp.g2 td { background: #5f656b; }
+table.tbl.sq tr.r0 td:first-child { box-shadow: inset 4px 0 0 var(--bar); }
+table.tbl.sq tr.r1 td:first-child { box-shadow: inset 4px 0 0 var(--blue); }
+table.tbl.sq tr.r2 td { background: #b9bdc1; color: #4a5056; }
+table.tbl.sq tr.r2 td:first-child { box-shadow: inset 4px 0 0 #7d8389; }
+table.tbl.sq tr.r2.fitpos td { background: #c9dcbf; }
+.t-sup { background: var(--blue); }
+.sq-bb { min-height: 26px; min-width: 26px; padding: 0 6px; margin-right: 4px; font-size: 15px; font-weight: 800; }
+.lu-tag { flex: none; font-size: 10px; font-weight: 800; padding: 0 4px; line-height: 15px; border-radius: 2px; letter-spacing: .04em; }
+.lu-tag.sup { background: var(--blue); color: #fff; }
+.lu-tag.nc { background: #5f656b; color: #e9ecef; }
