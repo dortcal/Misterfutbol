@@ -368,7 +368,7 @@
           benchAdd: (el, e) => { e.stopPropagation(); const p = w.players[+el.dataset.id];
             if (!DB.available(p)) { UI.toast(p.name + (p.inj > 0 ? ' está lesionado.' : ' está sancionado.')); return; }
             if (L.bench.length >= BENCH_MAX) { UI.toast('El banquillo ya tiene ' + BENCH_MAX + ' suplentes: quita antes a uno.'); return; }
-            L.bench.push(p.id); render(); },
+            L.bench.push(p.id); if (sel && sel.type === 'pl' && sel.id === p.id) sel = null; render(); },
           benchDel: (el, e) => { e.stopPropagation(); const id = +el.dataset.id; L.bench = L.bench.filter((x) => x !== id); render(); },
           slot: (el) => {
             const i = +el.dataset.i;
@@ -425,10 +425,12 @@
     // aviso fijo abajo mientras hay un cambio a medias
     const hint = (slots) => {
       if (!sel || sel.type === 'slot') return '';
-      let txt;
+      let txt; let extra = '';
       if (sel.type === 'slot') { const p = w.players[L.xi[sel.i]]; txt = '<b>' + slots[sel.i][0] + (p ? ' · ' + esc(p.short) : '') + '</b>: toca el jugador que entra. En verde, los de su posición.'; }
-      else { const p = w.players[sel.id]; txt = '<b>' + (p ? esc(p.short) : '') + '</b>: toca el puesto del campo donde va a jugar.'; }
-      return '<div style="height:72px" aria-hidden="true"></div><div class="lu-hint" role="status"><span>' + txt + '</span><button class="btn alt" data-act="cancelSel">Cancelar</button></div>';
+      else { const p = w.players[sel.id]; txt = '<b>' + (p ? esc(p.short) : '') + '</b>: toca el puesto del campo donde va a jugar' + (p && grpOf(p.id) === 2 ? ' o convócalo como suplente.' : '.');
+        // un no convocado también se puede llevar al banquillo sin meterlo en el once
+        if (p && grpOf(p.id) === 2 && DB.available(p)) extra = L.bench.length < BENCH_MAX ? '<button class="btn goldb" data-act="benchAdd" data-id="' + p.id + '">Convocar como suplente</button>' : '<button class="btn alt" disabled title="Quita antes a un suplente">Banquillo lleno (' + BENCH_MAX + '/' + BENCH_MAX + ')</button>'; }
+      return '<div style="height:72px" aria-hidden="true"></div><div class="lu-hint" role="status"><span>' + txt + '</span>' + extra + '<button class="btn alt" data-act="cancelSel">Cancelar</button></div>';
     };
     const assign = (i, id) => {
       const p = w.players[id];

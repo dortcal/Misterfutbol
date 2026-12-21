@@ -534,3 +534,4 @@ table.tbl.sq tr.r2.fitpos td { background: #c9dcbf; }
 .lu-tag { flex: none; font-size: 10px; font-weight: 800; padding: 0 4px; line-height: 15px; border-radius: 2px; letter-spacing: .04em; }
 .lu-tag.sup { background: var(--blue); color: #fff; }
 .lu-tag.nc { background: #5f656b; color: #e9ecef; }
+@media (max-width: 520px) { .lu-hint { flex-wrap: wrap; } .lu-hint span { flex-basis: 100%; } .lu-hint .btn { flex: 1 1 auto; } }
